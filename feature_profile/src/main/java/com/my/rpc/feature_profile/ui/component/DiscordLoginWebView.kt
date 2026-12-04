@@ -20,6 +20,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 
 const val JS_SNIPPET =
@@ -28,10 +29,12 @@ const val JS_SNIPPET =
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun DiscordLoginWebView(
+    desktopMode: Boolean = false,
+    modifier: Modifier = Modifier,
     onLoginCompleted: (String) -> Unit,
 ) {
     val url = "https://discord.com/login"
-    AndroidView(factory = {
+    AndroidView(modifier = modifier, factory = {
         WebView(it).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -54,14 +57,30 @@ internal fun DiscordLoginWebView(
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
 
-            /*
-                Motorola users are not able to sign into discord in a WebView:
-                This issue is the fault of how Motorola phones (on every model) form the WebKit UA,
-                which breaks Discord's UA parsing. This makes the browser unidentifiable.
+            if (desktopMode) {
+                /*
+                    QR code login: the QR panel only exists in the desktop
+                    layout of discord.com/login, so present as a desktop
+                    browser with a wide viewport. Pinch zoom stays enabled
+                    so the QR code can be enlarged for scanning. Once the
+                    code is approved on another device, the page completes
+                    the login and navigates like a password login, so the
+                    existing token extraction keeps working.
+                 */
+                settings.userAgentString = DESKTOP_USER_AGENT
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                settings.setSupportZoom(true)
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+            } else if (android.os.Build.MANUFACTURER.equals(MOTOROLA, ignoreCase = true)) {
+                /*
+                    Motorola users are not able to sign into discord in a WebView:
+                    This issue is the fault of how Motorola phones (on every model) form the WebKit UA,
+                    which breaks Discord's UA parsing. This makes the browser unidentifiable.
 
-                see https://github.com/dead8309/Rpc/issues/345#issuecomment-2699729072
-             */
-            if (android.os.Build.MANUFACTURER.equals(MOTOROLA, ignoreCase = true)) {
+                    see https://github.com/dead8309/Rpc/issues/345#issuecomment-2699729072
+                 */
                 settings.userAgentString = SAMSUNG_USER_AGENT
             }
             webChromeClient = object : WebChromeClient() {
@@ -83,3 +102,5 @@ internal fun DiscordLoginWebView(
 private const val MOTOROLA = "motorola"
 private const val SAMSUNG_USER_AGENT =
     "Mozilla/5.0 (Linux; Android 14; SM-S921U; Build/UP1A.231005.007) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.363"
+private const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36"
