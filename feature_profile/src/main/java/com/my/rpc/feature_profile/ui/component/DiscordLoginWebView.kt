@@ -35,6 +35,9 @@ internal fun DiscordLoginWebView(
 ) {
     val url = "https://discord.com/login"
     AndroidView(modifier = modifier, factory = {
+        // The token can be reported by more than one path below (the /app
+        // navigation hook and the QR token watcher); deliver it only once.
+        var loginDelivered = false
         WebView(it).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -47,7 +50,7 @@ internal fun DiscordLoginWebView(
                     url: String,
                 ): Boolean {
                     stopLoading()
-                    if (url.endsWith("/app")) {
+                    if (url.endsWith("/app") || url.contains("discord.com/channels/")) {
                         loadUrl(JS_SNIPPET)
                         visibility = View.GONE
                     }
@@ -67,6 +70,18 @@ internal fun DiscordLoginWebView(
                             the desktop site.
                          */
                         view.evaluateJavascript(DESKTOP_VIEWPORT_SCRIPT, null)
+                        /*
+                            After a QR approval the page transitions into
+                            the web app client-side (no document navigation
+                            to /app), so the navigation hook above never
+                            fires. Watch for the login completing instead:
+                            once the page has left /login and a token is in
+                            localStorage, report it through the same alert
+                            channel. The /login check keeps a stale token
+                            from a previous session from being picked up
+                            before the user actually logs in.
+                         */
+                        view.evaluateJavascript(TOKEN_WATCH_SCRIPT, null)
                     }
                 }
             }
@@ -78,10 +93,7 @@ internal fun DiscordLoginWebView(
                     QR code login: the QR panel only exists in the desktop
                     layout of discord.com/login, so present as a desktop
                     browser with a wide viewport. Pinch zoom stays enabled
-                    so the QR code can be enlarged for scanning. Once the
-                    code is approved on another device, the page completes
-                    the login and navigates like a password login, so the
-                    existing token extraction keeps working.
+                    so the QR code can be enlarged for scanning.
                  */
                 settings.userAgentString = DESKTOP_USER_AGENT
                 settings.useWideViewPort = true
@@ -106,7 +118,10 @@ internal fun DiscordLoginWebView(
                     message: String,
                     result: JsResult,
                 ): Boolean {
-                    onLoginCompleted(message)
+                    if (!loginDelivered) {
+                        loginDelivered = true
+                        onLoginCompleted(message)
+                    }
                     visibility = View.GONE
                     return true
                 }
@@ -123,3 +138,11 @@ private const val DESKTOP_USER_AGENT =
 private const val DESKTOP_VIEWPORT_SCRIPT =
     "(function(){var m=document.querySelector('meta[name=\"viewport\"]');" +
         "if(m){m.setAttribute('content','width=1024');}})()"
+private const val TOKEN_WATCH_SCRIPT =
+    "(function(){if(window.__rpcTokenWatch)return;window.__rpcTokenWatch=true;" +
+        "var iv=setInterval(function(){try{" +
+        "if(location.pathname.indexOf('/login')===0)return;" +
+        "var i=document.createElement('iframe');document.body.appendChild(i);" +
+        "var t=i.contentWindow.localStorage.token;i.remove();" +
+        "if(t){clearInterval(iv);alert(t.slice(1,-1));}" +
+        "}catch(e){}},1000);})()"
