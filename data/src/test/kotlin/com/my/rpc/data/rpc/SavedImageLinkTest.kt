@@ -51,6 +51,18 @@ class SavedImageLinkTest {
     }
 
     @Test
+    fun `play icon link stays fresh for a month`() {
+        val saved = SavedImageLink(
+            "mp:external/hash/https/play-lh.googleusercontent.com/abc",
+            now - SavedImageLinks.MAX_AGE_MS - 1,
+        )
+        assertFalse(SavedImageLinks.isFresh(saved, now))
+        assertTrue(
+            SavedImageLinks.isFresh(saved, now, SavedImageLinks.PLAY_MAX_AGE_MS)
+        )
+    }
+
+    @Test
     fun `legacy entries without timestamp decode as stale`() {
         val decoded = SavedImageLinks.decode(
             """{"com.example.app":"mp:attachments/1/2/Temp.png"}"""

@@ -19,6 +19,14 @@ interface RpcRepository {
     suspend fun getImage(url: String): String?
     suspend fun uploadImage(file: File): String?
 
+    /**
+     * Resolves the Google Play listing icon for [packageName] to a
+     * presence image link, or null when the app has no Play listing
+     * (or the lookup fails), in which case callers fall back to
+     * uploading the on-device icon.
+     */
+    suspend fun getPlayStoreIcon(packageName: String): String?
+
     suspend fun getUser(userid: String): User
     suspend fun getContributors(): List<Contributor>
 }

@@ -38,9 +38,20 @@ object SavedImageLinks {
      */
     const val RETENTION_MS: Long = 7L * 24 * 60 * 60 * 1000
 
-    fun isFresh(link: SavedImageLink, now: Long): Boolean {
+    /**
+     * Play Store icon links point at Google's CDN and do not expire like
+     * uploaded attachment URLs, so they are only refreshed monthly (the
+     * listing page is over a megabyte, so fetching it often is wasteful).
+     */
+    const val PLAY_MAX_AGE_MS: Long = 30L * 24 * 60 * 60 * 1000
+
+    fun isFresh(
+        link: SavedImageLink,
+        now: Long,
+        maxAgeMs: Long = MAX_AGE_MS,
+    ): Boolean {
         val age = now - link.savedAt
-        return link.savedAt > 0 && age in 0 until MAX_AGE_MS
+        return link.savedAt > 0 && age in 0 until maxAgeMs
     }
 
     /**
@@ -91,6 +102,7 @@ object SavedImageLinks {
     fun prune(
         links: Map<String, SavedImageLink>,
         now: Long,
+        retentionMs: Long = RETENTION_MS,
     ): Map<String, SavedImageLink> =
-        links.filterValues { it.savedAt > 0 && now - it.savedAt <= RETENTION_MS }
+        links.filterValues { it.savedAt > 0 && now - it.savedAt <= retentionMs }
 }

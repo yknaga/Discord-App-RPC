@@ -11,7 +11,10 @@
  */
 package com.my.rpc.data.remote
 
+import com.my.rpc.data.rpc.PlayStoreIcon
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.header
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
@@ -47,6 +50,26 @@ class ApiService @Inject constructor(
                     })
                 }
             ))
+        }
+    }
+
+    suspend fun getPlayStorePage(
+        packageName: String,
+        language: String,
+        country: String,
+    ) = runCatching {
+        client.get {
+            url(PlayStoreIcon.detailsUrl(packageName, language, country))
+            header(
+                HttpHeaders.UserAgent,
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
+                    "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+            )
+            // The listing page is large; do not let a slow Play response
+            // hold up the presence update for the client's full timeout.
+            timeout {
+                requestTimeoutMillis = 10_000
+            }
         }
     }
 
