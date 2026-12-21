@@ -19,53 +19,53 @@ import com.my.rpc.preference.Prefs
 import com.my.rpc.data.utils.getAppInfo
 import com.my.rpc.data.utils.toBitmap
 import com.my.rpc.data.utils.toFile
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
 
 sealed class RpcImage {
     abstract suspend fun resolveImage(repository: RpcRepository): String?
 
     companion object {
-        private var savedAppIcons: ConcurrentHashMap<String, String>? = null
-        private var savedArtworks: ConcurrentHashMap<String, String>? = null
+        private var savedAppIcons: ConcurrentHashMap<String, SavedImageLink>? = null
+        private var savedArtworks: ConcurrentHashMap<String, SavedImageLink>? = null
 
         @Synchronized
-        fun getSavedAppIcons(): ConcurrentHashMap<String, String> {
+        fun getSavedAppIcons(): ConcurrentHashMap<String, SavedImageLink> {
             if (savedAppIcons == null) {
-                val data = Prefs[Prefs.SAVED_IMAGES, "{}"]
-                savedAppIcons = try {
-                    ConcurrentHashMap(Json.decodeFromString<HashMap<String, String>>(data))
-                } catch (e: Exception) {
-                    ConcurrentHashMap()
-                }
+                savedAppIcons = ConcurrentHashMap(
+                    SavedImageLinks.decode(Prefs[Prefs.SAVED_IMAGES, "{}"])
+                )
             }
             return savedAppIcons!!
         }
 
         fun saveAppIcon(packageName: String, url: String) {
+            val now = System.currentTimeMillis()
             val map = getSavedAppIcons()
-            map[packageName] = url
-            Prefs[Prefs.SAVED_IMAGES] = Json.encodeToString(HashMap(map))
+            map[packageName] = SavedImageLink(url, now)
+            val pruned = SavedImageLinks.prune(map, now)
+            map.clear()
+            map.putAll(pruned)
+            Prefs[Prefs.SAVED_IMAGES] = SavedImageLinks.encode(map)
         }
 
         @Synchronized
-        fun getSavedArtworks(): ConcurrentHashMap<String, String> {
+        fun getSavedArtworks(): ConcurrentHashMap<String, SavedImageLink> {
             if (savedArtworks == null) {
-                val data = Prefs[Prefs.SAVED_ARTWORK, "{}"]
-                savedArtworks = try {
-                    ConcurrentHashMap(Json.decodeFromString<HashMap<String, String>>(data))
-                } catch (e: Exception) {
-                    ConcurrentHashMap()
-                }
+                savedArtworks = ConcurrentHashMap(
+                    SavedImageLinks.decode(Prefs[Prefs.SAVED_ARTWORK, "{}"])
+                )
             }
             return savedArtworks!!
         }
 
         fun saveArtwork(schema: String, url: String) {
+            val now = System.currentTimeMillis()
             val map = getSavedArtworks()
-            map[schema] = url
-            Prefs[Prefs.SAVED_ARTWORK] = Json.encodeToString(HashMap(map))
+            map[schema] = SavedImageLink(url, now)
+            val pruned = SavedImageLinks.prune(map, now)
+            map.clear()
+            map.putAll(pruned)
+            Prefs[Prefs.SAVED_ARTWORK] = SavedImageLinks.encode(map)
         }
 
         fun clearCache() {
@@ -88,11 +88,15 @@ sealed class RpcImage {
 
     class ApplicationIcon(val packageName: String, private val context: Context) : RpcImage() {
         override suspend fun resolveImage(repository: RpcRepository): String? {
-            val savedImages = getSavedAppIcons()
-            return if (savedImages.containsKey(packageName))
-                savedImages[packageName]
-            else
+            // Saved links expire (see SavedImageLink), so a stale entry is
+            // re-uploaded instead of being reused until the user manually
+            // deletes all saved links.
+            return SavedImageLinks.resolve(
+                saved = getSavedAppIcons()[packageName],
+                now = System.currentTimeMillis(),
+            ) {
                 retrieveImageFromApi(packageName, context, repository)
+            }
         }
 
         private suspend fun retrieveImageFromApi(
@@ -101,7 +105,10 @@ sealed class RpcImage {
             repository: RpcRepository,
         ): String? {
             val applicationInfo = context.getAppInfo(packageName)
-            val bitmap = applicationInfo.toBitmap(context)
+            // Without a bitmap there is nothing to upload; uploading the
+            // leftover Temp.png from a previous image would show the
+            // wrong icon.
+            val bitmap = applicationInfo.toBitmap(context) ?: return null
             val response = repository.uploadImage(bitmap.toFile(context, "image"))
             response?.let {
                 saveAppIcon(packageName, it)
@@ -118,11 +125,12 @@ sealed class RpcImage {
     ) : RpcImage() {
         override suspend fun resolveImage(repository: RpcRepository): String? {
             val schema = "${this.packageName}:${this.title}"
-            val savedImages = getSavedArtworks()
-            return if (savedImages.containsKey(schema))
-                savedImages[schema]
-            else {
-                val result = repository.uploadImage(bitmap.toFile(this.context, "art"))
+            return SavedImageLinks.resolve(
+                saved = getSavedArtworks()[schema],
+                now = System.currentTimeMillis(),
+            ) {
+                val currentBitmap = bitmap ?: return@resolve null
+                val result = repository.uploadImage(currentBitmap.toFile(this.context, "art"))
                 result?.let {
                     saveArtwork(schema, it)
                 }
