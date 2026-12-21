@@ -27,6 +27,14 @@ sealed class RpcImage {
     companion object {
         private var savedAppIcons: ConcurrentHashMap<String, SavedImageLink>? = null
         private var savedArtworks: ConcurrentHashMap<String, SavedImageLink>? = null
+        private var savedPlayIcons: ConcurrentHashMap<String, SavedImageLink>? = null
+
+        // Packages whose Play lookup failed recently (not on Play, or a
+        // network error). Kept in memory only, so a process restart
+        // retries; without this, every presence update for a sideloaded
+        // app would re-fetch its (404) Play page first.
+        private val failedPlayLookups = ConcurrentHashMap<String, Long>()
+        private const val PLAY_FAILURE_RETRY_MS: Long = 24L * 60 * 60 * 1000
 
         @Synchronized
         fun getSavedAppIcons(): ConcurrentHashMap<String, SavedImageLink> {
@@ -68,9 +76,35 @@ sealed class RpcImage {
             Prefs[Prefs.SAVED_ARTWORK] = SavedImageLinks.encode(map)
         }
 
+        @Synchronized
+        fun getSavedPlayIcons(): ConcurrentHashMap<String, SavedImageLink> {
+            if (savedPlayIcons == null) {
+                savedPlayIcons = ConcurrentHashMap(
+                    SavedImageLinks.decode(Prefs[Prefs.SAVED_PLAY_ICONS, "{}"])
+                )
+            }
+            return savedPlayIcons!!
+        }
+
+        fun savePlayIcon(packageName: String, url: String) {
+            val now = System.currentTimeMillis()
+            val map = getSavedPlayIcons()
+            map[packageName] = SavedImageLink(url, now)
+            val pruned = SavedImageLinks.prune(
+                map,
+                now,
+                retentionMs = SavedImageLinks.PLAY_MAX_AGE_MS,
+            )
+            map.clear()
+            map.putAll(pruned)
+            Prefs[Prefs.SAVED_PLAY_ICONS] = SavedImageLinks.encode(map)
+        }
+
         fun clearCache() {
             savedAppIcons = null
             savedArtworks = null
+            savedPlayIcons = null
+            failedPlayLookups.clear()
         }
     }
 
@@ -88,12 +122,40 @@ sealed class RpcImage {
 
     class ApplicationIcon(val packageName: String, private val context: Context) : RpcImage() {
         override suspend fun resolveImage(repository: RpcRepository): String? {
-            // Saved links expire (see SavedImageLink), so a stale entry is
-            // re-uploaded instead of being reused until the user manually
-            // deletes all saved links.
+            val now = System.currentTimeMillis()
+
+            // Prefer the Play Store listing icon: it is hosted on
+            // Google's CDN, so nothing is uploaded and the link does
+            // not expire like an uploaded attachment URL.
+            val savedPlayIcon = getSavedPlayIcons()[packageName]
+            if (savedPlayIcon != null &&
+                SavedImageLinks.isFresh(savedPlayIcon, now, SavedImageLinks.PLAY_MAX_AGE_MS)
+            ) {
+                return savedPlayIcon.url
+            }
+            val lastFailure = failedPlayLookups[packageName]
+            if (lastFailure == null || now - lastFailure >= PLAY_FAILURE_RETRY_MS) {
+                val playIcon = repository.getPlayStoreIcon(packageName)
+                if (playIcon != null) {
+                    failedPlayLookups.remove(packageName)
+                    savePlayIcon(packageName, playIcon)
+                    return playIcon
+                }
+                failedPlayLookups[packageName] = now
+                // A stale Play link most likely still resolves; prefer
+                // it over uploading when the refresh just failed.
+                if (savedPlayIcon != null) return savedPlayIcon.url
+            } else if (savedPlayIcon != null) {
+                return savedPlayIcon.url
+            }
+
+            // Fall back to uploading the on-device icon. Saved upload
+            // links expire (see SavedImageLink), so a stale entry is
+            // re-uploaded instead of being reused until the user
+            // manually deletes all saved links.
             return SavedImageLinks.resolve(
                 saved = getSavedAppIcons()[packageName],
-                now = System.currentTimeMillis(),
+                now = now,
             ) {
                 retrieveImageFromApi(packageName, context, repository)
             }

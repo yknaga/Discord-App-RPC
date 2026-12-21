@@ -150,6 +150,8 @@ object Prefs {
     const val SAVED_IMAGES = "saved_images"
     // Saved ArtWork
     const val SAVED_ARTWORK = "saved_artwork"
+    // Saved Play Store icon links, keyed by package name
+    const val SAVED_PLAY_ICONS = "saved_play_icons"
 
     //new
     const val DARK_THEME = "dark_theme_value"
