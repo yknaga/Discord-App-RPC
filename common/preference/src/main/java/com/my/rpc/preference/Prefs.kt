@@ -18,7 +18,6 @@ import com.my.rpc.preference.Prefs.saveMediaAppToPrefs
 import com.tencent.mmkv.MMKV
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlin.time.Duration.Companion.hours
 
 object Prefs {
     val kv = MMKV.defaultMMKV()
@@ -118,22 +117,6 @@ object Prefs {
         }
     }
 
-
-
-    fun checkAndAutoDeleteSavedImages() {
-        val lastDeleted = get(
-            key = LAST_DELETED,
-            // Force delete everyone's saved images for the first time
-            defaultValue = System.currentTimeMillis() - 24.hours.inWholeMilliseconds
-        )
-        val currentTime = System.currentTimeMillis()
-        if (currentTime - lastDeleted > 24.hours.inWholeMilliseconds) {
-            remove(SAVED_IMAGES)
-            remove(SAVED_ARTWORK)
-            set(LAST_DELETED, currentTime)
-        }
-    }
-
     //User Preferences
     const val USER_DATA = "user" //Json Data Referencing User_Data class
     const val TOKEN = "token"
@@ -167,6 +150,8 @@ object Prefs {
     const val SAVED_IMAGES = "saved_images"
     // Saved ArtWork
     const val SAVED_ARTWORK = "saved_artwork"
+    // Saved Play Store icon links, keyed by package name
+    const val SAVED_PLAY_ICONS = "saved_play_icons"
 
     //new
     const val DARK_THEME = "dark_theme_value"
@@ -183,10 +168,6 @@ object Prefs {
 
     const val APPLY_FIELDS_FROM_LAST_RUN_RPC = "enable_setting_from_last_config"
     const val CUSTOM_ACTIVITY_STATUS = "custom_activity_status"
-
-
-    // Last Deleted Time of Saved Images
-    const val LAST_DELETED = "last_deleted"
 
     const val CUSTOM_ACTIVITY_APPLICATION_ID = "custom_activity_application_id_"
 
